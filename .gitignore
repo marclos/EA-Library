@@ -1,4 +1,10 @@
-.Rproj.user
 .Rhistory
 .RData
-.Ruserdata
+.Rproj.user/
+*_files/
+*.knit.md
+data/backup/
+labels_*
+picklist_*
+label_test.pdf
+
