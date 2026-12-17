@@ -417,6 +417,10 @@ make_labels <- function(lib = lib_load(), start_at = 1, shelves = NULL,
                   "label_row", "label_col")]
   utils::write.csv(batch, ea_file("pending_batch.csv"), row.names = FALSE,
                    fileEncoding = "UTF-8")
+  # keep a copy, so you can later say "sheets 1 to 6 of that batch are on"
+  dir.create(ea_file("batches"), showWarnings = FALSE)
+  utils::write.csv(batch, ea_file(file.path("batches", sprintf("batch_%s.csv", stamp))),
+                   row.names = FALSE, fileEncoding = "UTF-8")
   message(sprintf("%d labels on %d sheet(s).\n  Labels:    %s\n%s  Pick list: %s\n",
                   nrow(it), length(pages), lab_pdf,
                   if (docx_ok) sprintf("  Labels (Word, recommended for printing): %s\n", lab_docx) else "",
@@ -491,4 +495,146 @@ make_todo <- function(lib = lib_load(), file = ea_file("todo_call_numbers.csv"))
   utils::write.csv(todo, file, row.names = FALSE, fileEncoding = "UTF-8")
   message(nrow(todo), " items written to ", file)
   invisible(todo)
+}
+
+# ---- which labels are on, which are left ------------------------------------
+# Labels printed before the "printed" flag was kept up to date can be recorded
+# two ways:
+#   1. By whole sheets of a saved batch (data/batches/batch_<date>.csv):
+#        mark_sheets_printed(1:6)                      # latest batch
+#        mark_sheets_printed(1:6, except = "EA0123")   # one sticker not used
+#   2. Book by book: make_label_check() writes label_check.csv (and a PDF to
+#      carry along the shelves) in shelf order. Put 1 in has_label for each
+#      book that has its label (0 = no label, blank = leave as is), then run
+#      import_label_check().
+# Then label_progress() shows what is done, and make_labels() prints the rest.
+
+latest_batch <- function() {
+  if (file.exists(ea_file("pending_batch.csv"))) return(ea_file("pending_batch.csv"))
+  f <- sort(list.files(ea_file("batches"), "^batch_.*\\.csv$", full.names = TRUE))
+  if (!length(f)) stop("No saved batch in ", ea_file("batches"))
+  f[length(f)]
+}
+
+batch_date <- function(batch) {
+  d <- regmatches(basename(batch), regexpr("[0-9]{4}-[0-9]{2}-[0-9]{2}", basename(batch)))
+  if (length(d)) d else format(Sys.Date())
+}
+
+# Flag any items as printed (or not printed, with printed = FALSE).
+mark_items_printed <- function(item_ids, date = format(Sys.Date()),
+                               printed = TRUE, lib = lib_load()) {
+  i <- match(item_ids, lib$items$item_id)
+  if (anyNA(i)) warning("Unknown item_id: ", paste(item_ids[is.na(i)], collapse = ", "))
+  i <- i[!is.na(i)]
+  lib$items$printed[i] <- if (printed) "1" else "0"
+  lib$items$printed_on[i] <- if (printed) as.character(date) else ""
+  lib_save(lib)
+  message(length(i), " items marked ", if (printed) "printed" else "not printed", ".")
+  invisible(lib)
+}
+
+# Whole sheets of a batch are on the books. `sheets` are the page numbers of
+# the label file (1 = first page). Uses the batch's date as printed_on.
+mark_sheets_printed <- function(sheets, batch = latest_batch(),
+                                except = character(0), date = batch_date(batch),
+                                lib = lib_load()) {
+  b <- utils::read.csv(batch, colClasses = "character")
+  ids <- setdiff(b$item_id[as.integer(b$label_sheet) %in% sheets], except)
+  if (!length(ids)) stop("No labels on sheet(s) ", paste(sheets, collapse = ", "),
+                         " of ", basename(batch), " (it has ",
+                         max(as.integer(b$label_sheet)), " sheets).")
+  message("Batch ", basename(batch), ", sheet(s) ", paste(sheets, collapse = ", "), ":")
+  lib <- mark_items_printed(ids, date = date, lib = lib)
+  # a pending batch that is now fully on the books is finished
+  if (basename(batch) == "pending_batch.csv" &&
+      all(lib$items$printed[match(b$item_id, lib$items$item_id)] == "1")) {
+    file.rename(batch, ea_file(file.path("backup", format(Sys.time(), "batch_%Y%m%d_%H%M%S.csv"))))
+    message("Every label in the pending batch is now marked printed.")
+  }
+  invisible(lib)
+}
+
+# Checklist of every book that can get a label, in shelf (walking) order.
+# has_label is filled with 1 for books already marked printed.
+make_label_check <- function(lib = lib_load(), file = ea_file("label_check.csv"),
+                             batch = tryCatch(latest_batch(), error = function(e) NULL),
+                             pdf = TRUE) {
+  it <- lib$items
+  it <- walk_order(lib, it[it$call_number != "" & it$needs_check == "", ])
+  chk <- data.frame(has_label = ifelse(it$printed == "1", "1", ""),
+                    item_id = it$item_id, location = location_text(lib, it),
+                    call_number = it$call_number, title = it$title,
+                    author = it$author, stringsAsFactors = FALSE)
+  chk$sheet_row_col <- ""
+  if (!is.null(batch)) {
+    b <- utils::read.csv(batch, colClasses = "character")
+    j <- match(chk$item_id, b$item_id)
+    chk$sheet_row_col <- ifelse(is.na(j), "",
+                                paste(b$label_sheet[j], b$label_row[j], b$label_col[j], sep = "/"))
+  }
+  utils::write.csv(chk, file, row.names = FALSE, fileEncoding = "UTF-8")
+  message(nrow(chk), " books written to ", file,
+          "\nPut 1 in has_label for each book with a label (0 = none), save, then run import_label_check().")
+  if (pdf) {
+    pdf_file <- sub("\\.csv$", ".pdf", file)
+    hdr <- c("\\documentclass[10pt]{article}",
+             "\\usepackage[letterpaper,margin=0.5in]{geometry}",
+             "\\usepackage[T1]{fontenc}\\usepackage[utf8]{inputenc}",
+             "\\usepackage[scaled]{helvet}\\renewcommand{\\familydefault}{\\sfdefault}",
+             "\\usepackage{longtable,array,amssymb}",
+             "\\pagestyle{empty}\\begin{document}",
+             sprintf("{\\large\\bfseries EA Library label check, %s}\\\\[2pt]", format(Sys.Date())),
+             "Tick each book that already has its spine label, then type a 1 in has\\_label in label\\_check.csv. $\\blacksquare$ = already marked printed. S/R/C = sticker position in the last batch.\\\\[4pt]",
+             "\\newcolumntype{L}[1]{>{\\raggedright\\arraybackslash}p{#1}}",
+             "\\begin{longtable}{@{}L{0.25in}L{1.25in}L{0.55in}L{1.45in}L{3.35in}@{}}",
+             "\\hline & Location & S/R/C & Call number & Title \\\\ \\hline\\endhead")
+    rows <- sprintf("%s & %s & %s & %s & %s \\\\",
+                    ifelse(chk$has_label == "1", "$\\blacksquare$", "$\\square$"),
+                    tex_escape(chk$location), chk$sheet_row_col,
+                    tex_escape(chk$call_number),
+                    tex_escape(substr(paste0(chk$title, ifelse(chk$author != "",
+                      paste0(" (", chk$author, ")"), "")), 1, 90)))
+    grp <- sub(" #.*$", "", chk$location)
+    rows <- ifelse(c(FALSE, grp[-1] != grp[-length(grp)]), paste0("\\hline ", rows), rows)
+    compile_tex(c(hdr, rows, "\\hline\\end{longtable}\\end{document}"), pdf_file)
+    message("Printable copy: ", pdf_file)
+  }
+  invisible(chk)
+}
+
+# Read label_check.csv back. 1/y/yes/x = has a label, 0/n/no = no label,
+# blank = unchanged.
+import_label_check <- function(file = ea_file("label_check.csv"),
+                               date = format(Sys.Date()), lib = lib_load()) {
+  chk <- utils::read.csv(file, colClasses = "character", na.strings = character(0))
+  v <- tolower(trimws(chk$has_label))
+  yes <- chk$item_id[v %in% c("1", "y", "yes", "x", "true")]
+  no  <- chk$item_id[v %in% c("0", "n", "no", "false")]
+  # keep the original date for books that were already marked
+  new_yes <- yes[lib$items$printed[match(yes, lib$items$item_id)] != "1"]
+  i <- match(new_yes, lib$items$item_id)
+  lib$items$printed[i] <- "1"; lib$items$printed_on[i] <- as.character(date)
+  j <- match(no, lib$items$item_id)
+  lib$items$printed[j] <- "0"; lib$items$printed_on[j] <- ""
+  lib_save(lib)
+  message(length(new_yes), " newly marked printed, ", length(no), " marked as needing a label.")
+  invisible(lib)
+}
+
+# Counts by LC class (or by = "shelf"): labels on, labels still to print, and
+# books not ready (no call number yet, or call number to confirm).
+label_progress <- function(lib = lib_load(), by = c("class", "shelf")) {
+  by <- match.arg(by)
+  it <- lib$items
+  grp <- if (by == "class") {
+    ifelse(it$call_number == "", "(none)", sub("^([A-Z]+).*$", "\\1", toupper(trimws(it$call_number))))
+  } else ifelse(it$shelf_id != "", it$shelf_id, ifelse(it$stack != "", "stacks", "(unknown)"))
+  state <- ifelse(it$printed == "1", "printed",
+           ifelse(it$call_number != "" & it$needs_check == "", "to_print", "not_ready"))
+  tab <- table(grp, factor(state, c("printed", "to_print", "not_ready")))
+  tab <- cbind(tab, total = rowSums(tab))
+  tab <- rbind(tab, TOTAL = colSums(tab))
+  print(tab)
+  invisible(tab)
 }

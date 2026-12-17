@@ -8,3 +8,6 @@ labels_*
 picklist_*
 label_test.pdf
 
+label_check.pdf
+label_check.tex
+*.tex

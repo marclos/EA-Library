@@ -10,6 +10,8 @@ Live inventory: <https://marclos.github.io/EA-Library/>
 - `data/shelves.csv`: one row per shelf, with `walk_order`, bookcase, LC range, and subjects.
 - `index.Rmd`: knits to `index.html`, the GitHub Pages site (served from `main`, root).
 - `R/ea_library.R`: functions to add and edit books, print spine labels, and make pick lists.
+- `R/print_remaining_labels.R`: step-by-step script to record which labels are already on the books and print the rest.
+- `data/batches/`: a copy of every label batch (which book is on which sheet, row, and column).
 - `R/tidy_items.R`: one-time cleanup of `data/items.csv` (repeated lookup notes, accented letters).
 
 ## Update the web page
@@ -36,3 +38,13 @@ lib_status(lib)
 See the comments at the top of `R/ea_library.R` for `add_item()`, `edit_item()`,
 `make_labels()`, and `mark_printed()`. Label and pick-list PDFs are written to
 `data/` and are not committed.
+
+## Labels already printed, and the rest
+Open `R/print_remaining_labels.R` and run it step by step:
+
+1. `label_progress(lib)` shows labels printed, still to print, and not ready, by LC class.
+2. Record what is already on the books, either by whole sheets of the
+   2026-12-16 batch (`mark_sheets_printed(1:6, batch = "data/batches/batch_2026-12-16.csv")`)
+   or book by book with `make_label_check()` and `import_label_check()`.
+3. `make_labels(lib)` prints only the books not yet marked printed.
+4. `mark_printed()` (or `mark_sheets_printed()` for part of a batch) once they are on.
