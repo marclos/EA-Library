@@ -1,0 +1,116 @@
+---
+title: "EA Library Inventory"
+date: "Updated `r format(Sys.Date(), '%B %d, %Y')`"
+output:
+  html_document:
+    self_contained: true
+    theme: flatly
+    toc: false
+    mathjax: null
+---
+
+```{css, echo = FALSE}
+.main-container { max-width: 1500px; }
+table.dataTable td { font-size: 0.9em; }
+```
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+library(DT)
+
+items <- utils::read.csv("data/items.csv", colClasses = "character",
+                         na.strings = character(0), encoding = "UTF-8")
+shelves <- utils::read.csv("data/shelves.csv", colClasses = "character",
+                           na.strings = character(0), encoding = "UTF-8")
+
+inv <- merge(items, shelves, by = "shelf_id", all.x = TRUE, sort = FALSE)
+
+# Location in words: "Shelf 20 (light wood)", "Floor stack 7, item 2", etc.
+shelf_label <- ifelse(inv$shelf_no != "",
+                      paste0("Shelf ", inv$shelf_no),
+                      tools::toTitleCase(tolower(inv$shelf_id)))
+inv$location <- ifelse(inv$stack != "",
+                       paste0("Floor stack ", inv$stack,
+                              ifelse(inv$stack_item != "",
+                                     paste0(", item ", inv$stack_item), "")),
+                       paste0(shelf_label,
+                              ifelse(inv$bookcase != "",
+                                     paste0(" (", inv$bookcase, ")"), "")))
+inv$section <- inv$description
+
+inv$status <- ifelse(inv$call_number == "", "No call number yet",
+               ifelse(inv$needs_check != "", "Call number to confirm",
+                      "Cataloged"))
+
+# Sort in walking order, then by position on the shelf.
+ord <- order(suppressWarnings(as.numeric(inv$walk_order)),
+             suppressWarnings(as.numeric(inv$stack)),
+             suppressWarnings(as.numeric(inv$shelf_pos)),
+             suppressWarnings(as.numeric(inv$stack_item)))
+inv <- inv[ord, ]
+```
+
+This page lists every book in the EA Library, `r format(nrow(inv), big.mark = ",")` items in all.
+Type in the search box to find a title, author, call number, or subject area, or use the
+boxes under each column heading to filter one column. Click a heading to sort.
+Books are listed in the order you walk the shelves.
+
+```{r summary}
+counts <- table(factor(inv$status, levels = c("Cataloged",
+                                              "Call number to confirm",
+                                              "No call number yet")))
+knitr::kable(data.frame(Status = names(counts), Books = as.integer(counts)),
+             format = "html", table.attr = 'class="table table-condensed" style="width:auto;"')
+```
+
+## All books
+
+```{r inventory}
+tab <- data.frame(
+  `Call number` = inv$call_number,
+  Title         = inv$title,
+  Author        = inv$author,
+  Location      = inv$location,
+  Section       = inv$section,
+  Status        = factor(inv$status),
+  ID            = inv$item_id,
+  check.names   = FALSE
+)
+
+datatable(
+  tab,
+  rownames   = FALSE,
+  class      = "compact stripe hover",
+  width      = "100%",
+  filter     = "top",
+  extensions = c("FixedHeader", "Buttons"),
+  options    = list(
+    dom         = "Bfirt",
+    buttons     = list(list(extend = "csv", text = "Download CSV",
+                            filename = "ea_library_inventory")),
+    paging      = FALSE,
+    fixedHeader = TRUE,
+    order       = list()
+  )
+)
+```
+
+## Shelves
+
+```{r shelves}
+sh <- shelves
+sh$Books <- as.integer(table(factor(items$shelf_id, levels = sh$shelf_id)))
+sh <- sh[order(as.numeric(sh$walk_order)), ]
+knitr::kable(
+  data.frame(Shelf = ifelse(sh$shelf_no != "", sh$shelf_no, sh$shelf_id),
+             Bookcase = sh$bookcase, `LC range` = sh$lc_range,
+             Subjects = sh$description, Books = sh$Books,
+             check.names = FALSE),
+  format = "html", table.attr = 'class="table table-condensed table-striped"')
+```
+
+<p style="color:#777; font-size:smaller;">
+Source: <code>data/items.csv</code> and <code>data/shelves.csv</code> in the
+<a href="https://github.com/marclos/EA-Library">EA-Library repository</a>.
+Call numbers marked "to confirm" came from a catalog lookup and have not yet been checked against the book.
+</p>

@@ -1,0 +1,35 @@
+shelf_id,shelf_no,walk_order,bookcase,lc_range,photo,description
+S01,1,1,dark wood,QE,,geology
+S02,2,2,dark wood,QH,,"natural history, ecology"
+S03,3,3,dark wood,QH,,"ecology, evolution"
+QH-1,4,4,dark wood,QH,IMG_4882,"ecology, natural history"
+S05,5,5,dark wood,QK,,"botany, floras"
+QK-1,6,6,dark wood,QK,IMG_4883,"botany, flora"
+S07,7,7,dark wood,QL,,"field guides, wildlife"
+QL-1,8,8,dark wood,QL,IMG_4885,"zoology, wildlife"
+RA-1,9,9,dark wood,RA-RC,IMG_4884,"public health, toxics, food safety"
+S-1,10,10,dark wood,S-SD,IMG_4886,"agriculture, forestry"
+T-1,11,11,dark wood,T-TJ,IMG_4887,"risk, water law, technology, energy"
+TD-1,12,12,dark wood,TD,IMG_4888,"water, pollution, waste"
+S13,13,13,dark wood,TX,IMG_4928,"food, energy, nuclear"
+S14,14,14,light wood,B-BL,,"philosophy, psychology, religion"
+S15,15,15,light wood,CB-F,,"history, Native American, US West"
+S16,16,16,light wood,F-GB,,"US West, water, glaciers"
+S17,17,17,light wood,GB-GE,,"hazards, oceans, environmental science"
+S18,18,18,light wood,GE,,"environmental policy, Taking Sides"
+S19,19,19,light wood,GF,,human ecology
+GE-GV-1,20,20,light wood,GE-GV,IMG_4898,"environmental history, anthropology, food, recreation"
+HC-1,21,21,light wood,HB-HC,IMG_4897,"population, State of the World series"
+HC-2,22,22,light wood,HC-HD,IMG_4896,"economics, policy, environmental politics"
+S23,23,23,light wood,HC-HD,,"sustainability, water, food"
+HD-HM-1,24,24,light wood,HD-HM,IMG_4894,"energy and oil, consumption, transport, sociology"
+S25,25,25,light wood,HM-HT,IMG_4938,"sociology, cities"
+HQ-J-1,26,26,light wood,HQ-K,IMG_4889,"gender, animals, politics, government"
+TOP-26,,26.5,light wood,K,IMG_4937,lying on top of the bookcase above shelf 26
+K-L-1,27,27,light wood,K-P,IMG_4890,"law, higher education, literature"
+P-Q-1,28,28,light wood,P-Q,IMG_4891,"literature, history of science"
+Q-1,29,29,light wood,QA-QC,IMG_4892,"climate, statistics, computing"
+S30,30,30,"light wood, right of 29",QC-QE,IMG_4943,"climate, atmosphere, geology"
+S31,31,31,"light wood, right of 29",QE,IMG_4946,geology books and USGS reports without LC numbers
+TABLE,,90,table,,,books stacked on the table
+FLOOR,,91,floor,,,books on the floor in front of shelf 12
