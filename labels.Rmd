@@ -1,0 +1,109 @@
+---
+title: "EA Library spine labels"
+date: "`r format(Sys.Date(), '%B %d, %Y')`"
+output: word_document
+params:
+  printed_batch: "data/batches/batch_2026-12-16.csv"
+  printed_sheets: ""      # sheets of printed_batch already on the books, e.g. "1:6" ("" = none)
+  printed_except: ""      # stickers on those sheets NOT used, e.g. "EA0123, EA0124"
+  start_at: 1             # first free sticker on the first sheet (1 = top left, across rows)
+  order: "call_number"    # or "shelf" for walking order
+  shelves: ""             # only these shelves, e.g. "S14, S15" ("" = all)
+  max_labels: ""          # cap the batch size, e.g. 98 for two sheets ("" = all)
+  offset_x: 0             # printer nudge in inches, + = right
+  offset_y: 0             # printer nudge in inches, + = down
+---
+
+```{r setup, include = FALSE}
+# Knit this file (RStudio: Knit, or the "Knit with Parameters..." menu, or
+#   rmarkdown::render("labels.Rmd", params = list(printed_sheets = "1:6"))
+# from the repository folder). It
+#   1. marks the sheets you already stuck on as printed (params$printed_sheets),
+#   2. writes the Word label sheets for every book still without a label:
+#      data/labels_<date>.docx  (print this one from Word, at 100%)
+#   3. turns this document into the pick list: which sticker goes on which book.
+# After the new labels are on the books, run mark_printed() (or
+# mark_sheets_printed() for only some sheets) so they never print again.
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+options(ea.dir = "data",
+        ea.offset_x = as.numeric(params$offset_x),
+        ea.offset_y = as.numeric(params$offset_y))
+source("R/ea_library.R")
+
+split_param <- function(x) {
+  x <- trimws(unlist(strsplit(as.character(x), ",")))
+  x[nzchar(x)]
+}
+
+lib <- lib_load()
+
+sheets <- if (nzchar(trimws(params$printed_sheets)))
+  eval(parse(text = paste0("c(", params$printed_sheets, ")"))) else integer(0)
+if (length(sheets))
+  lib <- mark_sheets_printed(sheets, batch = params$printed_batch,
+                             except = split_param(params$printed_except), lib = lib)
+
+shelves <- split_param(params$shelves)
+max_labels <- if (nzchar(trimws(params$max_labels))) as.numeric(params$max_labels) else Inf
+batch <- make_labels(lib, start_at = as.integer(params$start_at),
+                     shelves = if (length(shelves)) shelves else NULL,
+                     order = params$order, max_labels = max_labels)
+docx_file <- ea_file(sprintf("labels_%s.docx", format(Sys.Date())))
+```
+
+```{r status}
+it <- lib$items
+n_printed <- sum(it$printed == "1")
+n_ready <- sum(it$call_number != "" & it$printed != "1" & it$needs_check == "")
+n_check <- sum(it$call_number != "" & it$printed != "1" & it$needs_check != "")
+n_none <- sum(it$call_number == "")
+```
+
+## Where things stand
+
+- Labels already on the books: **`r n_printed`**
+- Labels in this batch: **`r if (is.null(batch)) 0 else nrow(batch)`**
+  on `r if (is.null(batch)) 0 else max(batch$label_sheet)` sheet(s)
+- Call number still to confirm: `r n_check`
+- No call number yet: `r n_none`
+
+```{r no-batch, results = "asis"}
+if (is.null(batch)) cat("**Nothing left to print.**\n")
+```
+
+```{r print-note, results = "asis"}
+if (!is.null(batch))
+  cat(sprintf(paste0(
+    "Print **`%s`** from Word at 100%% (\"Actual size\") on Demco 1 1/2\" x 1\" sheets. ",
+    "Then stick each label on the book listed below (Sheet/Row/Col), and run ",
+    "`mark_printed()` in R."), docx_file))
+```
+
+## By LC class
+
+```{r progress}
+grp <- ifelse(it$call_number == "", "(none)",
+              sub("^([A-Z]+).*$", "\\1", toupper(trimws(it$call_number))))
+state <- factor(ifelse(it$printed == "1", "Printed",
+                ifelse(it$call_number != "" & it$needs_check == "", "To print", "Not ready")),
+                c("Printed", "To print", "Not ready"))
+tab <- as.data.frame.matrix(table(grp, state))
+tab$Total <- rowSums(tab)
+tab <- rbind(tab, Total = colSums(tab))
+knitr::kable(tab)
+```
+
+## Pick list
+
+```{r picklist}
+if (!is.null(batch)) {
+  i <- match(batch$item_id, it$item_id)
+  pl <- data.frame(
+    "Sheet/Row/Col" = paste(batch$label_sheet, batch$label_row, batch$label_col, sep = "/"),
+    "Call number" = batch$call_number,
+    "Title" = substr(batch$title, 1, 60),
+    "Location" = location_text(lib, it[i, ]),
+    check.names = FALSE)
+  knitr::kable(pl, row.names = FALSE)
+}
+```

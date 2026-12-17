@@ -10,6 +10,7 @@ Live inventory: <https://marclos.github.io/EA-Library/>
 - `data/shelves.csv`: one row per shelf, with `walk_order`, bookcase, LC range, and subjects.
 - `index.Rmd`: knits to `index.html`, the GitHub Pages site (served from `main`, root).
 - `R/ea_library.R`: functions to add and edit books, print spine labels, and make pick lists.
+- `labels.Rmd`: knit it to get the Word label sheets (`data/labels_<date>.docx`) for every book still without a label, plus a Word pick list.
 - `R/print_remaining_labels.R`: step-by-step script to record which labels are already on the books and print the rest.
 - `data/batches/`: a copy of every label batch (which book is on which sheet, row, and column).
 - `R/tidy_items.R`: one-time cleanup of `data/items.csv` (repeated lookup notes, accented letters).
@@ -48,3 +49,10 @@ Open `R/print_remaining_labels.R` and run it step by step:
    or book by book with `make_label_check()` and `import_label_check()`.
 3. `make_labels(lib)` prints only the books not yet marked printed.
 4. `mark_printed()` (or `mark_sheets_printed()` for part of a batch) once they are on.
+
+### Or knit `labels.Rmd`
+Knit with Parameters in RStudio (or
+`rmarkdown::render("labels.Rmd", params = list(printed_sheets = "1:6", start_at = 1))`).
+Set `printed_sheets` to the sheets of the 2026-12-16 batch already on the books.
+Knitting marks those printed, writes `data/labels_<date>.docx` for the rest, and
+`labels.docx` is the pick list. Run `mark_printed()` once the new labels are on.
