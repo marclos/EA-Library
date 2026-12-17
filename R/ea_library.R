@@ -298,10 +298,10 @@ docx_cell <- function(ln, width_tw, font_pt) {
          '<w:r>', rpr, txt, '</w:r></w:p></w:tc>')
 }
 
-docx_zip <- function(src_dir, file) {
+docx_zip <- function(src_dir, file,
+                     parts = c("[Content_Types].xml", "_rels/.rels", "word/document.xml")) {
   file <- file.path(normalizePath(dirname(file)), basename(file))
   if (file.exists(file)) unlink(file)
-  parts <- c("[Content_Types].xml", "_rels/.rels", "word/document.xml")
   old <- setwd(src_dir); on.exit(setwd(old))
   if (requireNamespace("zip", quietly = TRUE)) {
     zip::zip(file, parts, mode = "mirror")
@@ -316,7 +316,10 @@ docx_zip <- function(src_dir, file) {
   invisible(file)
 }
 
-write_labels_docx <- function(pages, g, file) {
+# The label tables as WordprocessingML (one 7 x 7 table per sheet, page
+# breaks between). Used by write_labels_docx() and by labels.Rmd, which
+# passes it to pandoc as a raw openxml block.
+labels_docx_body <- function(pages, g = label_geometry()) {
   col_tw <- round(g$label_w * 1440); row_tw <- round(g$label_h * 1440)
   gap_tw <- round(g$row_gap * 1440)
   grid <- paste(rep(sprintf('<w:gridCol w:w="%d"/>', col_tw), g$ncol), collapse = "")
@@ -342,6 +345,12 @@ write_labels_docx <- function(pages, g, file) {
       '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr></w:pPr><w:r><w:rPr><w:sz w:val="2"/></w:rPr><w:br w:type="page"/></w:r></w:p>' else ""
     body <- c(body, tbl, brk)
   }
+  paste0(paste(body, collapse = ""),
+         '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr></w:pPr></w:p>')
+}
+
+# Page setup: landscape letter, margins that put the table on the stickers.
+labels_docx_sectpr <- function(g = label_geometry()) {
   # Word positions the table from the margins; nudges go into the margins
   top_tw <- max(0, round((g$top + g$offset_y) * 1440))
   lr_tw  <- round((g$page_w - g$ncol * g$label_w) / 2 * 1440)
@@ -349,11 +358,15 @@ write_labels_docx <- function(pages, g, file) {
   sect <- sprintf(paste0('<w:sectPr><w:pgSz w:w="%d" w:h="%d" w:orient="landscape"/>',
                          '<w:pgMar w:top="%d" w:right="%d" w:bottom="0" w:left="%d" w:header="0" w:footer="0" w:gutter="0"/></w:sectPr>'),
                   round(g$page_w * 1440), round(g$page_h * 1440), top_tw, right_tw, left_tw)
+  sect
+}
+
+write_labels_docx <- function(pages, g, file) {
+  body <- labels_docx_body(pages, g)
+  sect <- labels_docx_sectpr(g)
   doc <- paste0('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
                 '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>',
-                paste(body, collapse = ""),
-                '<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr></w:pPr></w:p>',
-                sect, '</w:body></w:document>')
+                body, sect, '</w:body></w:document>')
   d <- tempfile("docx"); dir.create(file.path(d, "_rels"), recursive = TRUE); dir.create(file.path(d, "word"))
   writeLines('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
              file.path(d, "[Content_Types].xml"), useBytes = TRUE)
@@ -362,6 +375,26 @@ write_labels_docx <- function(pages, g, file) {
   con <- file(file.path(d, "word", "document.xml"), open = "w", encoding = "UTF-8")
   writeLines(doc, con); close(con)
   docx_zip(d, file)
+  unlink(d, recursive = TRUE)
+  invisible(file)
+}
+
+# Reference document for knitting labels.Rmd: pandoc's default Word styles
+# with the label sheet's page size and margins (and your offsets).
+make_labels_reference <- function(file, g = label_geometry()) {
+  d <- tempfile("refdocx"); dir.create(d)
+  ref <- file.path(d, "default.docx")
+  system2(rmarkdown::pandoc_exec(), c("-o", shQuote(ref), "--print-default-data-file", "reference.docx"))
+  x <- file.path(d, "x"); utils::unzip(ref, exdir = x)
+  docf <- file.path(x, "word", "document.xml")
+  doc <- paste(readLines(docf, encoding = "UTF-8", warn = FALSE), collapse = "\n")
+  sect <- labels_docx_sectpr(g)
+  doc <- if (grepl("<w:sectPr", doc, fixed = TRUE))
+    sub("<w:sectPr[^>]*/>|<w:sectPr[ >].*</w:sectPr>", sect, doc) else
+    sub("</w:body>", paste0(sect, "</w:body>"), doc, fixed = TRUE)
+  con <- file(docf, open = "w", encoding = "UTF-8"); writeLines(doc, con); close(con)
+  parts <- list.files(x, recursive = TRUE, all.files = TRUE)
+  docx_zip(x, file, parts = parts)
   unlink(d, recursive = TRUE)
   invisible(file)
 }

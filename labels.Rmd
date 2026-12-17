@@ -1,7 +1,7 @@
 ---
-title: "EA Library spine labels"
-date: "`r format(Sys.Date(), '%B %d, %Y')`"
-output: word_document
+output:
+  word_document:
+    reference_docx: labels_reference.docx   # written by the setup chunk
 params:
   printed_batch: "data/batches/batch_2026-12-16.csv"
   printed_sheets: ""      # sheets of printed_batch already on the books, e.g. "1:6" ("" = none)
@@ -15,13 +15,14 @@ params:
 ---
 
 ```{r setup, include = FALSE}
-# Knit this file (RStudio: Knit, or the "Knit with Parameters..." menu, or
+# Knit this file (RStudio: Knit > Knit with Parameters..., or
 #   rmarkdown::render("labels.Rmd", params = list(printed_sheets = "1:6"))
 # from the repository folder). It
 #   1. marks the sheets you already stuck on as printed (params$printed_sheets),
-#   2. writes the Word label sheets for every book still without a label:
-#      data/labels_<date>.docx  (print this one from Word, at 100%)
-#   3. turns this document into the pick list: which sticker goes on which book.
+#   2. knits to labels.docx: the label sheets for every book still without a
+#      label, call numbers centered on Demco 1 1/2" x 1" stickers (7 x 7,
+#      landscape letter). Print it from Word at 100% ("Actual size").
+#   3. writes data/picklist_<date>.pdf: which sticker goes on which book.
 # After the new labels are on the books, run mark_printed() (or
 # mark_sheets_printed() for only some sheets) so they never print again.
 knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
@@ -49,62 +50,29 @@ batch <- make_labels(lib, start_at = as.integer(params$start_at),
                      shelves = if (length(shelves)) shelves else NULL,
                      order = params$order, max_labels = max_labels,
                      pdf = FALSE)   # this document is the pick list; no LaTeX needed
-docx_file <- ea_file(sprintf("labels_%s.docx", format(Sys.Date())))
-```
 
-```{r status}
-it <- lib$items
-n_printed <- sum(it$printed == "1")
-n_ready <- sum(it$call_number != "" & it$printed != "1" & it$needs_check == "")
-n_check <- sum(it$call_number != "" & it$printed != "1" & it$needs_check != "")
-n_none <- sum(it$call_number == "")
-```
-
-## Where things stand
-
-- Labels already on the books: **`r n_printed`**
-- Labels in this batch: **`r if (is.null(batch)) 0 else nrow(batch)`**
-  on `r if (is.null(batch)) 0 else max(batch$label_sheet)` sheet(s)
-- Call number still to confirm: `r n_check`
-- No call number yet: `r n_none`
-
-```{r no-batch, results = "asis"}
-if (is.null(batch)) cat("**Nothing left to print.**\n")
-```
-
-```{r print-note, results = "asis"}
-if (!is.null(batch))
-  cat(sprintf(paste0(
-    "Print **`%s`** from Word at 100%% (\"Actual size\") on Demco 1 1/2\" x 1\" sheets. ",
-    "Then stick each label on the book listed below (Sheet/Row/Col), and run ",
-    "`mark_printed()` in R."), docx_file))
-```
-
-## By LC class
-
-```{r progress}
-grp <- ifelse(it$call_number == "", "(none)",
-              sub("^([A-Z]+).*$", "\\1", toupper(trimws(it$call_number))))
-state <- factor(ifelse(it$printed == "1", "Printed",
-                ifelse(it$call_number != "" & it$needs_check == "", "To print", "Not ready")),
-                c("Printed", "To print", "Not ready"))
-tab <- as.data.frame.matrix(table(grp, state))
-tab$Total <- rowSums(tab)
-tab <- rbind(tab, Total = colSums(tab))
-knitr::kable(tab)
-```
-
-## Pick list
-
-```{r picklist}
+# Pick list (PDF, plain LaTeX: no TikZ needed). Skipped with a note if LaTeX fails.
+pick_pdf <- ea_file(sprintf("picklist_%s.pdf", format(Sys.Date())))
 if (!is.null(batch)) {
-  i <- match(batch$item_id, it$item_id)
-  pl <- data.frame(
-    "Sheet/Row/Col" = paste(batch$label_sheet, batch$label_row, batch$label_col, sep = "/"),
-    "Call number" = batch$call_number,
-    "Title" = substr(batch$title, 1, 60),
-    "Location" = location_text(lib, it[i, ]),
-    check.names = FALSE)
-  knitr::kable(pl, row.names = FALSE)
+  it_b <- lib$items[match(batch$item_id, lib$items$item_id), ]
+  it_b$label_sheet <- batch$label_sheet; it_b$label_row <- batch$label_row
+  it_b$label_col <- batch$label_col
+  attr(it_b, "ea_order") <- params$order
+  tryCatch(make_picklist(lib, it_b, pick_pdf),
+           error = function(e) message("Pick list PDF skipped: ", conditionMessage(e)))
+}
+
+# Page size and margins for this Word file come from labels_reference.docx
+g <- label_geometry()
+make_labels_reference("labels_reference.docx", g)
+```
+
+```{r labels, results = "asis"}
+if (!is.null(batch)) {
+  per <- g$ncol * g$nrow
+  slots <- c(rep(list(NULL), as.integer(params$start_at) - 1),
+             lapply(batch$call_number, spine_lines))
+  pages <- split(slots, ceiling(seq_along(slots) / per))
+  cat("```{=openxml}\n", labels_docx_body(pages, g), "\n```\n", sep = "")
 }
 ```
