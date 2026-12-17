@@ -47,7 +47,8 @@ shelves <- split_param(params$shelves)
 max_labels <- if (nzchar(trimws(params$max_labels))) as.numeric(params$max_labels) else Inf
 batch <- make_labels(lib, start_at = as.integer(params$start_at),
                      shelves = if (length(shelves)) shelves else NULL,
-                     order = params$order, max_labels = max_labels)
+                     order = params$order, max_labels = max_labels,
+                     pdf = FALSE)   # this document is the pick list; no LaTeX needed
 docx_file <- ea_file(sprintf("labels_%s.docx", format(Sys.Date())))
 ```
 
