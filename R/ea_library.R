@@ -378,7 +378,8 @@ write_labels_docx <- function(pages, g, file) {
 make_labels <- function(lib = lib_load(), start_at = 1, shelves = NULL,
                         include_unchecked = FALSE, max_labels = Inf,
                         order = c("call_number", "shelf"),
-                        outline = FALSE, stamp = format(Sys.Date())) {
+                        outline = FALSE, stamp = format(Sys.Date()),
+                        pdf = TRUE) {
   order <- match.arg(order)
   if (file.exists(ea_file("pending_batch.csv")))
     message("Replacing the earlier unprinted batch (nothing from it was marked printed). ",
@@ -401,17 +402,27 @@ make_labels <- function(lib = lib_load(), start_at = 1, shelves = NULL,
   it$label_col <- (pos - 1) %% g$ncol + 1
 
   pages <- split(slots, ceiling(seq_along(slots) / per))
-  lab_pdf <- ea_file(sprintf("labels_%s.pdf", stamp))
-  lines <- tex_preamble(g)
-  for (p in pages) lines <- c(lines, tex_label_page(p, g, outline))
-  compile_tex(c(lines, "\\end{document}"), lab_pdf)
+  # Word labels first: they need no LaTeX
   lab_docx <- ea_file(sprintf("labels_%s.docx", stamp))
   docx_ok <- tryCatch({ write_labels_docx(pages, g, lab_docx); TRUE },
                       error = function(e) { message("Word labels not written: ", conditionMessage(e)); FALSE })
 
   attr(it, "ea_order") <- order
+  # PDF labels + pick list need LaTeX with TikZ; skipped with a note if missing
+  # (TinyTeX: tinytex::tlmgr_install(c("pgf", "helvetic", "psnfss")))
+  lab_pdf <- ea_file(sprintf("labels_%s.pdf", stamp))
   pick_pdf <- ea_file(sprintf("picklist_%s.pdf", stamp))
-  make_picklist(lib, it, pick_pdf)
+  pdf_ok <- pdf && tryCatch({
+    lines <- tex_preamble(g)
+    for (p in pages) lines <- c(lines, tex_label_page(p, g, outline))
+    compile_tex(c(lines, "\\end{document}"), lab_pdf)
+    make_picklist(lib, it, pick_pdf)
+    TRUE
+  }, error = function(e) {
+    message("PDF labels and pick list skipped (LaTeX problem: ", conditionMessage(e),
+            "). The Word labels are fine.")
+    FALSE
+  })
 
   batch <- it[, c("item_id", "call_number", "title", "label_sheet",
                   "label_row", "label_col")]
@@ -421,10 +432,9 @@ make_labels <- function(lib = lib_load(), start_at = 1, shelves = NULL,
   dir.create(ea_file("batches"), showWarnings = FALSE)
   utils::write.csv(batch, ea_file(file.path("batches", sprintf("batch_%s.csv", stamp))),
                    row.names = FALSE, fileEncoding = "UTF-8")
-  message(sprintf("%d labels on %d sheet(s).\n  Labels:    %s\n%s  Pick list: %s\n",
-                  nrow(it), length(pages), lab_pdf,
-                  if (docx_ok) sprintf("  Labels (Word, recommended for printing): %s\n", lab_docx) else "",
-                  pick_pdf),
+  message(sprintf("%d labels on %d sheet(s).\n", nrow(it), length(pages)),
+          if (docx_ok) sprintf("  Labels (Word, print this one): %s\n", lab_docx) else "",
+          if (pdf_ok) sprintf("  Labels (PDF): %s\n  Pick list: %s\n", lab_pdf, pick_pdf) else "",
           "Print the Word labels from Word (true size). After they are on the books, run mark_printed().")
   invisible(batch)
 }
